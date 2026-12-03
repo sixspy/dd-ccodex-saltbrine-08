@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-_SCHEMA_VERSION = 3
+_SCHEMA_VERSION = 4
 _THREAD_LOCAL = threading.local()
 
 DEFAULT_DB_ENV = "SALTBRINE_DB"
@@ -184,6 +184,60 @@ class SaltbrineStore:
                 conn.execute(
                     "ALTER TABLE sb_evap_reading ADD COLUMN humidity_source TEXT NOT NULL DEFAULT 'manual'"
                 )
+        if from_ver < 4:
+            # saltbrine-08：影子分级草案簿（黄纸灰夹，永不入正式册）
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS sb_grade_shadow_draft (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    brine_seal_id INTEGER NOT NULL,
+                    grade_class TEXT NOT NULL,
+                    net_ton REAL NOT NULL,
+                    moisture_pct REAL NOT NULL,
+                    drafted_at TEXT NOT NULL,
+                    drafter TEXT NOT NULL,
+                    is_shadow INTEGER NOT NULL DEFAULT 1 CHECK(is_shadow=1),
+                    paper_mark TEXT NOT NULL DEFAULT 'yellow_gray_clip'
+                        CHECK(paper_mark='yellow_gray_clip'),
+                    promoted INTEGER NOT NULL DEFAULT 0 CHECK(promoted IN (0,1)),
+                    FOREIGN KEY(brine_seal_id) REFERENCES sb_brine_seal(id)
+                );
+                """
+            )
+            # 绿栏累计正式册纸页：每行必须回溯到正式分级册行号，缺行号即回滚
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS sb_green_column_ledger (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    grade_cert_id INTEGER NOT NULL,
+                    source_grade_row INTEGER NOT NULL,
+                    delta_ton REAL NOT NULL CHECK(delta_ton > 0),
+                    cum_ton REAL NOT NULL,
+                    logged_at TEXT NOT NULL,
+                    note TEXT NOT NULL DEFAULT '',
+                    FOREIGN KEY(grade_cert_id) REFERENCES sb_crystal_grade(id),
+                    FOREIGN KEY(source_grade_row) REFERENCES sb_crystal_grade(id)
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_green_grade
+                    ON sb_green_column_ledger(grade_cert_id);
+                CREATE INDEX IF NOT EXISTS idx_green_source_row
+                    ON sb_green_column_ledger(source_grade_row);
+                """
+            )
+            # 对账窗口（熏香）：单行开关，1=对账中只读写口灰态
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS sb_recon_window (
+                    id INTEGER PRIMARY KEY CHECK(id=1),
+                    window_open INTEGER NOT NULL DEFAULT 0 CHECK(window_open IN (0,1)),
+                    opened_at TEXT,
+                    closed_at TEXT,
+                    note TEXT NOT NULL DEFAULT ''
+                );
+                INSERT OR IGNORE INTO sb_recon_window(id, window_open, note)
+                VALUES (1, 0, '');
+                """
+            )
         if from_ver < 2:
             conn.executescript(
                 """

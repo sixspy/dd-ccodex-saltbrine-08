@@ -46,4 +46,12 @@ pytest
 
 ## 后端模块
 
-`store` `identity` `mutex` `policy` `tide_flow` `evaporate_flow` `brine_seal_flow` `crystal_flow` `mound_flow` `ship_flow` `refract_stub` `humidity_stub` `chronicle`
+`store` `identity` `mutex` `policy` `tide_flow` `evaporate_flow` `brine_seal_flow` `crystal_flow` `mound_flow` `ship_flow` `refract_stub` `humidity_stub` `chronicle` `recon_flow`
+
+## saltbrine-08 影子分级证对账（甲路径，唯一写口径）
+
+- 影子分级证只进 `sb_grade_shadow_draft` 分类草案簿（黄纸灰夹 `yellow_gray_clip`），永不入正式册、永不刷绿栏，不提供升正迁移入口。
+- 正式分级证签发与绿栏累计 `sb_green_column_ledger` 刷新捆进同一数据库事务，占锁「分级对账锁」；绿栏每行带正式册行号 `source_grade_row`，缺行号由库约束回滚。
+- 绿栏只读正式册纸页（`source=formal_ledger`），禁止读首页缓存代正式。
+- 对账窗口（熏香未熄）开启时全写口灰态只读，直到灰影罩确认落下（关窗）；首页绿栏投灰影遮罩。
+- 事故夹具 `shadow_into_formal_fixture` 复现「影子证计入正式绿栏」，`/api/recon/quarantine-shadow` 在对账窗口内隔离纠偏，`/api/recon/binding-check` 做绿栏—正式册绑定对照。

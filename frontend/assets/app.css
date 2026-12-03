@@ -318,3 +318,126 @@ table.sb-table {
   color: var(--sb-muted);
   margin-top: 1.5rem;
 }
+
+/* ---- saltbrine-08 对账席绿栏 / 影子证 ---- */
+.sb-green-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.sb-green-ton {
+  color: #1e7d4f;
+}
+
+.sb-green-ton-muted {
+  color: var(--sb-muted);
+  filter: grayscale(0.6);
+}
+
+/* 竹帘卷起时落下的灰影遮罩：盖住绿栏数字，透光不透明到可改写 */
+.sb-green-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(92, 87, 79, 0.55);
+  backdrop-filter: grayscale(0.8);
+  border-radius: var(--sb-radius);
+}
+
+.sb-mask-text {
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+.sb-green-readonly {
+  color: #8a4b12;
+  margin-top: 0.5rem;
+}
+
+.sb-alert-warn,
+.sb-recon-banner {
+  background: #fce8d4;
+  border: 1px solid #e0b98a;
+  color: #8a4b12;
+}
+
+/* 影子证：黄纸边 + 灰夹，禁与正式白纸混叠 */
+.sb-shadow-card,
+.sb-shadow-wrap {
+  border-color: #c9b069;
+}
+
+.sb-shadow-table tr td {
+  background: #fbf3d8;
+}
+
+.sb-shadow-row td {
+  border-left: 3px solid #d8b84a;
+}
+
+.sb-gray-clip {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #f7f3eb;
+  background: #6b665e;
+  border-left: 3px solid #4a463f;
+}
+
+.sb-shadow-not-pass {
+  color: #8a4b12;
+  font-weight: 600;
+}
+
+.sb-shadow-empty {
+  color: var(--sb-muted);
+  text-align: center;
+}
+
+.sb-shadow-stat {
+  color: #a07d1e;
+}
+
+/* 对账窗口（熏香未熄）：写口灰态 */
+body.sb-recon-readonly form.sb-form {
+  position: relative;
+  pointer-events: none;
+  filter: grayscale(0.85) opacity(0.55);
+}
+
+body.sb-recon-readonly form.sb-form::after {
+  content: "写口灰态 · 熏香未熄";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(92, 87, 79, 0.25);
+  color: #4a463f;
+  font-weight: 700;
+  border-radius: var(--sb-radius);
+  pointer-events: none;
+}
+
+.sb-write-disabled {
+  filter: grayscale(0.8) opacity(0.6);
+}
+
+button.sb-btn:disabled {
+  cursor: not-allowed;
+  background: var(--sb-sand-deep);
+  color: var(--sb-muted);
+}
+
+.sb-recon-controls {
+  display: flex;
+  gap: 0.75rem;
+  margin: 0.75rem 0 1rem;
+}

@@ -14,6 +14,10 @@
       <p class="sb-subtitle">海岸滩涂晒卤全链路控制台：从纳潮到发运扣坨余盐。</p>
       <div id="sb-global-alert" class="sb-alert sb-hidden"></div>
       <p class="sb-chain" id="sb-meta-chain"></p>
+      <div class="sb-recon-controls" id="sb-recon-controls">
+        <button type="button" class="sb-btn sb-btn-secondary" id="sb-recon-open">竹帘卷起·开始对账（写口转灰）</button>
+        <button type="button" class="sb-btn sb-hidden" id="sb-recon-close">灰影罩落下·结束对账（恢复写口）</button>
+      </div>
       <div class="sb-grid">
         <article class="sb-card">
           <h3>纳潮池区</h3>
@@ -34,6 +38,42 @@
           <p class="sb-stat" id="sb-stat-ships">0</p>
         </article>
       </div>
+
+      <h2 style="font-size:1.1rem;color:var(--sb-ocean);margin-top:1.5rem">
+        对账席 · 绿栏累计（只读正式册纸页）
+      </h2>
+      <div id="sb-recon-banner" class="sb-alert sb-hidden"></div>
+      <div class="sb-grid">
+        <article class="sb-card sb-green-card" id="sb-green-column">
+          <h3>绿栏正式累计</h3>
+          <!-- 竹帘卷起（对账窗口）时落下灰影遮罩，遮罩期间数字只读不可写 -->
+          <div class="sb-green-mask sb-hidden" id="sb-green-mask">
+            <span class="sb-mask-text">灰影遮罩 · 熏香未熄 · 写口灰态</span>
+          </div>
+          <p class="sb-stat sb-green-ton" id="sb-green-ton">0.00</p>
+          <p class="sb-footnote">
+            累计吨数（数据源：<span id="sb-green-source">formal_ledger</span>）
+          </p>
+          <p class="sb-footnote">正式入账笔数：<span id="sb-green-entries">0</span></p>
+          <p class="sb-footnote sb-green-readonly sb-hidden" id="sb-green-readonly">
+            只读时段：累计刷新只认正式册，禁止缓存顶替
+          </p>
+        </article>
+        <article class="sb-card sb-shadow-card">
+          <h3>影子分级草案（<span class="sb-gray-clip">黄纸灰夹</span>）</h3>
+          <p class="sb-stat sb-shadow-stat" id="sb-shadow-count">0</p>
+          <p class="sb-footnote">影子证透光不得冒充正式，永不入绿栏</p>
+          <div class="sb-table-wrap" style="margin-top:0.6rem">
+            <table class="sb-table sb-shadow-table">
+              <thead>
+                <tr><th>灰夹</th><th>封存号</th><th>等级</th><th>净重</th><th>绿栏</th></tr>
+              </thead>
+              <tbody id="sb-shadow-tbody-home"></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+
       <h2 style="font-size:1.1rem;color:var(--sb-ocean)">最近发运</h2>
       <div class="sb-table-wrap">
         <table class="sb-table">

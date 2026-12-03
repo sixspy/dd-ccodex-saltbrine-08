@@ -18,6 +18,7 @@ from backend.identity import IdentityService, SessionTicket
 from backend.mound_flow import SaltMoundFlow
 from backend.mutex import ResourceMutex
 from backend.policy import PolicyViolation
+from backend.recon_flow import ReconFlow
 from backend.refract_stub import get_refract_stub
 from backend.ship_flow import ShipmentFlow
 from backend.store import SaltbrineStore, get_store, set_store
@@ -39,6 +40,7 @@ mound_flow = SaltMoundFlow()
 ship_flow = ShipmentFlow()
 resource_mutex = ResourceMutex()
 chronicle = ChronicleService()
+recon_flow = ReconFlow()
 
 
 def policy_to_http(exc: PolicyViolation) -> HTTPException:
@@ -56,6 +58,18 @@ def require_writer(ticket: Optional[SessionTicket] = Depends(get_ticket)) -> Ses
         raise HTTPException(status_code=403, detail=str(e)) from e
     if not ticket:
         raise HTTPException(status_code=401, detail="未登录")
+    return ticket
+
+
+def require_recon_writable(ticket: SessionTicket = Depends(require_writer)) -> SessionTicket:
+    """写口统一守卫：熏香未熄（对账窗口）期间所有业务写端点灰态拒绝。
+
+    对账窗口自身的开/关与隔离纠偏端点不走此守卫。
+    """
+    try:
+        recon_flow.assert_writable()
+    except PolicyViolation as e:
+        raise policy_to_http(e) from e
     return ticket
 
 
@@ -193,6 +207,10 @@ def dashboard_summary(_: SessionTicket = Depends(require_reader)) -> Dict[str, A
     yards = mound_flow.yard_inventory()
     recent_ships = ship_flow.list_shipments(limit=8)
     locks = store.fetch_all("SELECT * FROM sb_resource_lock")
+    # saltbrine-08：绿栏只读正式册纸页，影子草案单列，对账窗口状态外露
+    green = recon_flow.green_column_summary()
+    shadows = recon_flow.list_shadow_drafts()
+    window = recon_flow.window_status()
     return {
         "ponds": ponds,
         "unsealed_evap_count": len(unsealed),
@@ -200,6 +218,9 @@ def dashboard_summary(_: SessionTicket = Depends(require_reader)) -> Dict[str, A
         "yards": yards,
         "recent_shipments": recent_ships,
         "active_locks": locks,
+        "green_column": green,
+        "shadow_drafts": shadows,
+        "recon": window,
     }
 
 
@@ -214,7 +235,7 @@ def tide_ponds(_: SessionTicket = Depends(require_reader)):
 
 
 @app.post("/api/tide/ledgers")
-def tide_register(body: TideBody, ticket: SessionTicket = Depends(require_writer)):
+def tide_register(body: TideBody, ticket: SessionTicket = Depends(require_recon_writable)):
     try:
         row = tide_flow.register_tide(
             ticket.operator,
@@ -241,7 +262,7 @@ def evap_unsealed(_: SessionTicket = Depends(require_reader)):
 
 
 @app.post("/api/evap/readings/manual")
-def evap_manual(body: EvapManualBody, ticket: SessionTicket = Depends(require_writer)):
+def evap_manual(body: EvapManualBody, ticket: SessionTicket = Depends(require_recon_writable)):
     try:
         row = evap_flow.sample_manual(
             ticket.operator,
@@ -257,7 +278,7 @@ def evap_manual(body: EvapManualBody, ticket: SessionTicket = Depends(require_wr
 
 
 @app.post("/api/evap/readings/live")
-def evap_live(body: EvapLiveBody, ticket: SessionTicket = Depends(require_writer)):
+def evap_live(body: EvapLiveBody, ticket: SessionTicket = Depends(require_recon_writable)):
     try:
         row = evap_flow.sample_from_refract_live(
             ticket.operator,
@@ -277,7 +298,7 @@ def seal_list(_: SessionTicket = Depends(require_reader)):
 
 
 @app.post("/api/seal/create")
-def seal_create(body: SealBody, ticket: SessionTicket = Depends(require_writer)):
+def seal_create(body: SealBody, ticket: SessionTicket = Depends(require_recon_writable)):
     try:
         row = seal_flow.seal_reading(ticket.operator, body.evap_reading_id, body.witness)
     except PolicyViolation as e:
@@ -291,7 +312,7 @@ def crystal_list(qualified_only: bool = False, _: SessionTicket = Depends(requir
 
 
 @app.post("/api/crystal/issue")
-def crystal_issue(body: GradeBody, ticket: SessionTicket = Depends(require_writer)):
+def crystal_issue(body: GradeBody, ticket: SessionTicket = Depends(require_recon_writable)):
     try:
         row = crystal_flow.issue_formal_grade(
             ticket.operator,
@@ -305,6 +326,96 @@ def crystal_issue(body: GradeBody, ticket: SessionTicket = Depends(require_write
     return {"item": row}
 
 
+class ShadowDraftBody(BaseModel):
+    brine_seal_id: int
+    grade_class: str
+    net_ton: float
+    moisture_pct: float
+
+
+@app.get("/api/crystal/shadow-drafts")
+def crystal_shadow_list(_: SessionTicket = Depends(require_reader)):
+    return {"items": crystal_flow.list_shadow_drafts()}
+
+
+@app.post("/api/crystal/shadow-draft")
+def crystal_shadow_create(body: ShadowDraftBody, ticket: SessionTicket = Depends(require_recon_writable)):
+    try:
+        row = crystal_flow.issue_shadow_draft(
+            ticket.operator,
+            body.brine_seal_id,
+            body.grade_class,
+            body.net_ton,
+            body.moisture_pct,
+        )
+    except PolicyViolation as e:
+        raise policy_to_http(e) from e
+    return {"item": row}
+
+
+class ReconWindowBody(BaseModel):
+    note: str = ""
+
+
+@app.get("/api/recon/window")
+def recon_window_status(_: SessionTicket = Depends(require_reader)):
+    return recon_flow.window_status()
+
+
+@app.post("/api/recon/window/open")
+def recon_window_open(body: ReconWindowBody, _: SessionTicket = Depends(require_writer)):
+    try:
+        return recon_flow.open_window(body.note)
+    except PolicyViolation as e:
+        raise policy_to_http(e) from e
+
+
+@app.post("/api/recon/window/close")
+def recon_window_close(body: ReconWindowBody, _: SessionTicket = Depends(require_writer)):
+    try:
+        return recon_flow.close_window(body.note)
+    except PolicyViolation as e:
+        raise policy_to_http(e) from e
+
+
+@app.get("/api/recon/green-column")
+def recon_green_column(_: SessionTicket = Depends(require_reader)):
+    return recon_flow.green_column_summary()
+
+
+class QuarantineBody(BaseModel):
+    formal_grade_id: int
+
+
+@app.post("/api/recon/quarantine-shadow")
+def recon_quarantine_shadow(body: QuarantineBody, ticket: SessionTicket = Depends(require_writer)):
+    try:
+        return recon_flow.quarantine_poisoned_shadow(
+            body.formal_grade_id, ticket.operator.username
+        )
+    except PolicyViolation as e:
+        raise policy_to_http(e) from e
+
+
+@app.get("/api/recon/binding-check")
+def recon_binding_check(_: SessionTicket = Depends(require_reader)):
+    from backend.bindings import FormalLedgerBinding
+
+    binding = FormalLedgerBinding(get_store())
+    try:
+        binding.assert_green_matches_formal()
+    except ValueError as e:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "GREEN_FORMAL_MISMATCH", "message": str(e)},
+        ) from e
+    return {
+        "binding_ok": True,
+        "shadow_draft_count": binding.shadow_count(),
+        "message": "绿栏累计与正式分级册净吨一致，无影子/缓存混入",
+    }
+
+
 @app.get("/api/mound/list")
 def mound_list(_: SessionTicket = Depends(require_reader)):
     return {"items": mound_flow.list_mounds()}
@@ -316,7 +427,7 @@ def mound_yards(_: SessionTicket = Depends(require_reader)):
 
 
 @app.post("/api/mound/stack")
-def mound_stack(body: MoundBody, ticket: SessionTicket = Depends(require_writer)):
+def mound_stack(body: MoundBody, ticket: SessionTicket = Depends(require_recon_writable)):
     try:
         row = mound_flow.stack_into_yard(
             ticket.operator,
@@ -335,7 +446,7 @@ def ship_list(_: SessionTicket = Depends(require_reader)):
 
 
 @app.post("/api/ship/dispatch")
-def ship_dispatch(body: ShipBody, ticket: SessionTicket = Depends(require_writer)):
+def ship_dispatch(body: ShipBody, ticket: SessionTicket = Depends(require_recon_writable)):
     try:
         row = ship_flow.dispatch_deduct(
             ticket.operator,

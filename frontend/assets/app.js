@@ -123,6 +123,72 @@
     box.classList.remove("sb-hidden");
   }
 
+  /**
+   * 全局对账窗口守卫（熏香未熄）：
+   * - 拉取 /api/recon/window，开窗时在所有页顶部显示只读横幅；
+   * - 写口（表单/写按钮）加 sb-write-disabled 灰态并拦截提交，
+   *   直到灰影罩确认落下（关窗）。
+   */
+  async function guardReconWindow() {
+    let recon = { window_open: false, write_disabled: false };
+    try {
+      recon = await api("/api/recon/window");
+    } catch (_e) {
+      return recon;
+    }
+    document.body.classList.toggle("sb-recon-readonly", !!recon.window_open);
+    const writeables = document.querySelectorAll(
+      "form.sb-form, button.sb-btn:not(#sb-recon-open):not(#sb-recon-close)"
+    );
+    writeables.forEach(function (el) {
+      if (recon.window_open) {
+        el.classList.add("sb-write-disabled");
+        if (el.tagName === "BUTTON") el.disabled = true;
+      } else {
+        el.classList.remove("sb-write-disabled");
+        if (el.tagName === "BUTTON") el.disabled = false;
+      }
+    });
+    const forms = document.querySelectorAll("form.sb-form");
+    forms.forEach(function (form) {
+      if (form.dataset.sbReconGuard) return;
+      form.dataset.sbReconGuard = "1";
+      form.addEventListener("submit", function (ev) {
+        if (document.body.classList.contains("sb-recon-readonly")) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          window.alert("熏香未熄·对账席只读，写口灰态，须等灰影罩落下后再写。");
+        }
+      }, true);
+    });
+    return recon;
+  }
+
+  async function mountReconControls() {
+    const openBtn = document.getElementById("sb-recon-open");
+    const closeBtn = document.getElementById("sb-recon-close");
+    if (!openBtn || !closeBtn) return;
+    const recon = await guardReconWindow();
+    openBtn.classList.toggle("sb-hidden", !!recon.window_open);
+    closeBtn.classList.toggle("sb-hidden", !recon.window_open);
+    openBtn.addEventListener("click", async function () {
+      try {
+        await api("/api/recon/window/open", { method: "POST", body: { note: "竹帘卷起·对账开始" } });
+        window.location.reload();
+      } catch (err) {
+        window.alert(err.message);
+      }
+    });
+    closeBtn.addEventListener("click", async function () {
+      try {
+        await api("/api/recon/window/close", { method: "POST", body: { note: "灰影罩落下" } });
+        window.location.reload();
+      } catch (err) {
+        window.alert(err.message);
+      }
+    });
+  }
+
   function formatTon(v) {
     const n = Number(v);
     if (Number.isNaN(n)) return "—";
@@ -167,6 +233,70 @@
       { key: "ship_ton", format: formatTon },
       { key: "shipped_at" },
     ]);
+    renderGreenColumn(data);
+    renderShadowDrafts("sb-shadow-tbody-home", data.shadow_drafts || []);
+    renderReconBanner(data.recon || {});
+  }
+
+  function renderGreenColumn(data) {
+    const green = data.green_column || {};
+    // 绿栏只读正式册纸页，禁止首页缓存代正式
+    const tonEl = document.getElementById("sb-green-ton");
+    const srcEl = document.getElementById("sb-green-source");
+    const entriesEl = document.getElementById("sb-green-entries");
+    const maskEl = document.getElementById("sb-green-mask");
+    const readonlyEl = document.getElementById("sb-green-readonly");
+    if (!tonEl) return;
+    tonEl.textContent = formatTon(green.formal_ton || 0);
+    srcEl.textContent = green.source || "formal_ledger";
+    entriesEl.textContent = String(green.entry_count || 0);
+    const recon = data.recon || {};
+    const masked = !!(green.masked || recon.window_open);
+    maskEl.classList.toggle("sb-hidden", !masked);
+    readonlyEl.classList.toggle("sb-hidden", !masked);
+    tonEl.classList.toggle("sb-green-ton-muted", masked);
+  }
+
+  function renderReconBanner(recon) {
+    const banner = document.getElementById("sb-recon-banner");
+    if (!banner) return;
+    if (recon.window_open) {
+      banner.className = "sb-alert sb-alert-warn sb-recon-banner";
+      banner.textContent =
+        "竹帘卷起·熏香未熄：对账席只读，写口灰态，直到灰影罩确认落下。" +
+        (recon.note ? "（" + recon.note + "）" : "");
+      banner.classList.remove("sb-hidden");
+    } else {
+      banner.className = "sb-alert sb-hidden";
+      banner.textContent = "";
+    }
+  }
+
+  function renderShadowDrafts(tbodyId, rows) {
+    const tb = document.getElementById(tbodyId);
+    if (!tb) return;
+    if (!rows || !rows.length) {
+      tb.innerHTML = '<tr><td colspan="5" class="sb-shadow-empty">暂无影子草案</td></tr>';
+      return;
+    }
+    tb.innerHTML = rows
+      .map(function (row) {
+        // 黄纸边 + 灰夹，明确未过绿栏，禁与正式白纸混叠
+        const clip = '<span class="sb-gray-clip" title="黄纸边灰夹·影子证">灰夹</span>';
+        const passed = row.passed_green
+          ? "已过"
+          : '<span class="sb-shadow-not-pass">未过·不入绿栏</span>';
+        return (
+          '<tr class="sb-shadow-row">' +
+          "<td>" + clip + "</td>" +
+          "<td>" + (row.seal_code || "—") + "</td>" +
+          "<td>" + (row.grade_class || "—") + "</td>" +
+          "<td>" + formatTon(row.net_ton) + "</td>" +
+          "<td>" + passed + "</td>" +
+          "</tr>"
+        );
+      })
+      .join("");
   }
 
   async function pageLogin() {
@@ -346,6 +476,8 @@
           return v ? "合格" : "不合格";
         } },
     ]);
+    const shadows = await api("/api/crystal/shadow-drafts");
+    renderShadowDrafts("sb-shadow-tbody", shadows.items || []);
     const form = document.getElementById("sb-grade-form");
     const user = getUser();
     if (form && user.role === "writer") {
@@ -363,6 +495,29 @@
             },
           });
           showAlert("sb-crystal-alert", "正式分级证已签发", false);
+          pageCrystal();
+        } catch (err) {
+          showAlert("sb-crystal-alert", err.message, true);
+        }
+      });
+    }
+    const shadowForm = document.getElementById("sb-shadow-form");
+    if (shadowForm && user.role === "writer") {
+      shadowForm.classList.remove("sb-hidden");
+      shadowForm.addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        const fd = new FormData(shadowForm);
+        try {
+          await api("/api/crystal/shadow-draft", {
+            method: "POST",
+            body: {
+              brine_seal_id: parseInt(fd.get("brine_seal_id"), 10),
+              grade_class: fd.get("grade_class"),
+              net_ton: parseFloat(fd.get("net_ton")),
+              moisture_pct: parseFloat(fd.get("moisture_pct")),
+            },
+          });
+          showAlert("sb-crystal-alert", "影子草案已记入草案簿（黄纸灰夹，不入正式册）", false);
           pageCrystal();
         } catch (err) {
           showAlert("sb-crystal-alert", err.message, true);
@@ -488,6 +643,13 @@
           showAlert("sb-global-alert", err.message || "加载失败", true);
         }
       });
+    }
+    if (page && page !== "login") {
+      // 所有业务页统一应用对账窗口只读守卫
+      guardReconWindow();
+      if (page === "index") {
+        mountReconControls();
+      }
     }
   });
 
